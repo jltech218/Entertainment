@@ -376,7 +376,8 @@ async function importBooks(files,status){
 /* ---------- Google Drive (read-only; books stay in Drive) ---------- */
 const GD={scope:"https://www.googleapis.com/auth/drive.readonly",api:"https://www.googleapis.com/drive/v3"};
 let gdToken=null,gdExp=0;
-const gdId=()=>localStorage.getItem("gdClientId")||"";
+const GD_DEFAULT_ID="462409501204-t76pvm9spebtean17ce02jf55ea9oaqs.apps.googleusercontent.com"; // public client ID, not a secret
+const gdId=()=>localStorage.getItem("gdClientId")||GD_DEFAULT_ID;
 function loadGis(){
   return new Promise((res,rej)=>{
     if(window.google&&google.accounts&&google.accounts.oauth2)return res();
@@ -469,7 +470,7 @@ async function renderBooks(){
   ${all.length?`<div class="bar"><input type="search" id="bq" placeholder="Search my books…" value="${esc(bookFilter.q)}"><select class="sel" id="bg"><option value="">All genres</option>${genres.map(g=>`<option ${g===bookFilter.g?"selected":""}>${esc(g)}</option>`).join("")}</select><select class="sel" id="bs"><option value="added">Newest</option><option value="title" ${bookFilter.sort==="title"?"selected":""}>Title</option><option value="creator" ${bookFilter.sort==="creator"?"selected":""}>Author</option></select></div>`:""}
   <div id="bchips" style="margin-bottom:8px"></div>
   <div id="bgrid" class="grid"></div>
-  <details id="gdhelp" ${gdOn?"":"open"}><summary>Google Drive setup (one time)</summary>
+  <details id="gdhelp"><summary>Google Drive settings</summary><p class="note">Your Google Client ID is already built in. Tap Sync Google Drive and sign in. The steps below are only needed if you ever change Google project.</p>
   <ol>
    <li>On a computer, open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud → New project</a>, name it “My Library”, and create it.</li>
    <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> and press Enable.</li>
@@ -486,7 +487,7 @@ async function renderBooks(){
   $("#gdsave").onclick=()=>{const v=$("#gdid").value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){alert("That doesn’t look like a Client ID. It ends in .apps.googleusercontent.com.");return;}localStorage.setItem("gdClientId",v);renderBooks();};
   $("#gdoff")&&($("#gdoff").onclick=async()=>{if(!confirm("Disconnect Google Drive? Books already listed stay until you remove them."))return;
     try{if(gdToken&&window.google)google.accounts.oauth2.revoke(gdToken);}catch(e){}
-    gdToken=null;["gdClientId","gdConnected","gdLast"].forEach(k=>localStorage.removeItem(k));renderBooks();});
+    gdToken=null;["gdConnected","gdLast"].forEach(k=>localStorage.removeItem(k));renderBooks();});
   const runSync=async(quiet)=>{
     try{const r=await gdSync(t=>$("#stat")&&($("#stat").textContent=t));
       if(!quiet||r.added||r.removed)alert(`Drive sync done: ${r.added} new, ${r.removed} removed, ${r.total} books in Ebooks.`+(r.dupes?`\n${r.dupes} duplicate(s) skipped.`:""));
