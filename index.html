@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f2a44">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>My Library</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4f1ea;color:#222;padding-bottom:120px}
+header{background:#1f2a44;color:#fff;padding:12px 14px;position:sticky;top:0;z-index:5}
+header h1{margin:0 0 8px;font-size:18px}
+nav{display:flex;gap:6px}
+nav button{flex:1;padding:10px 4px;border:0;border-radius:8px;background:#35446b;color:#fff;font-size:14px}
+nav button.on{background:#f2b84b;color:#222;font-weight:700}
+main{padding:12px;max-width:760px;margin:auto}
+.bar{display:flex;gap:6px;margin-bottom:10px}
+input[type=search]{flex:1;padding:12px;border:1px solid #bbb;border-radius:8px;font-size:16px}
+.btn{padding:10px 14px;border:0;border-radius:8px;background:#1f2a44;color:#fff;font-size:14px}
+.btn.alt{background:#e0dacb;color:#222}
+.card{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px #0002}
+.card h3{margin:0 0 2px;font-size:16px}
+.card small{color:#666}
+.row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.msg{color:#555;padding:14px;text-align:center}
+.err{color:#a01818}
+#player{position:fixed;bottom:0;left:0;right:0;background:#1f2a44;color:#fff;padding:8px 12px;display:none;z-index:9}
+#player .t{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#player audio{width:100%;margin-top:4px}
+#player .c{display:flex;gap:6px;align-items:center}
+#player button{background:#35446b;color:#fff;border:0;border-radius:6px;padding:6px 12px}
+#viewer{position:fixed;inset:0;background:#333;z-index:20;display:none;flex-direction:column}
+#viewer .top{display:flex;gap:6px;padding:8px;background:#1f2a44;color:#fff;align-items:center}
+#viewer .top span{flex:1;text-align:center;font-size:14px}
+#vwrap{flex:1;overflow:auto;text-align:center}
+#vwrap canvas{max-width:100%;background:#fff;margin:6px auto;display:block}
+.tracks{max-height:220px;overflow:auto;margin-top:8px;border-top:1px solid #eee}
+.tracks div{padding:8px 0;border-bottom:1px solid #eee;font-size:14px}
+.note{font-size:12px;color:#666;margin:6px 0 12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>📚🎧🎵 My Library</h1>
+  <nav id="nav">
+    <button data-t="books" class="on">Books</button>
+    <button data-t="audiobooks">Audiobooks</button>
+    <button data-t="music">Music</button>
+    <button data-t="mine">Saved</button>
+  </nav>
+</header>
+<main id="main"></main>
+
+<div id="player">
+  <div class="c"><div class="t" id="ptitle" style="flex:1"></div><button id="pprev">⏮</button><button id="pnext">⏭</button><button id="pclose">✕</button></div>
+  <audio id="audio" controls preload="none"></audio>
+</div>
+
+<div id="viewer">
+  <div class="top"><button class="btn" id="vclose">✕ Close</button><button class="btn alt" id="vprev">◀</button><span id="vinfo"></span><button class="btn alt" id="vnext">▶</button><button class="btn alt" id="vzoom">Zoom</button></div>
+  <div id="vwrap"><canvas id="vcanvas"></canvas></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const IA="https://archive.org";
+let tab="books", queue=[], qi=0;
+
+/* ---------- storage (IndexedDB for saved items & files) ---------- */
+let dbp;
+function db(){
+  return dbp||(dbp=new Promise((res,rej)=>{
+    const r=indexedDB.open("mylibrary",1);
+    r.onupgradeneeded=()=>r.result.createObjectStore("items",{keyPath:"key"});
+    r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
+  }));
+}
+async function tx(mode,fn){
+  const d=await db();
+  return new Promise((res,rej)=>{
+    const t=d.transaction("items",mode),s=t.objectStore("items");
+    const q=fn(s);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);
+  });
+}
+const getAll=()=>tx("readonly",s=>s.getAll());
+const getOne=k=>tx("readonly",s=>s.get(k));
+const putOne=o=>tx("readwrite",s=>s.put(o));
+const delOne=k=>tx("readwrite",s=>s.delete(k));
+
+/* ---------- Internet Archive helpers ---------- */
+const KINDS={
+  books:{label:"books",q:t=>`(${t}) AND mediatype:texts AND format:(Text PDF) AND -access-restricted-item:true AND (collection:gutenberg OR collection:americana OR collection:opensource OR collection:biodiversity OR licenseurl:*)`,hint:"Free, publicly available books with a PDF (e.g. classics, old texts)."},
+  audiobooks:{label:"audiobooks",q:t=>`(${t}) AND collection:librivoxaudio AND mediatype:audio`,hint:"LibriVox: free audiobooks read by volunteers. Public domain."},
+  music:{label:"music",q:t=>`(${t}) AND mediatype:audio AND (collection:netlabels OR collection:freemusicarchive OR collection:audio_music) AND -access-restricted-item:true`,hint:"Free & Creative Commons music (netlabels, Free Music Archive). Check each item's licence on archive.org."}
+};
+async function iaSearch(kind,text){
+  const q=KINDS[kind].q(text||"*");
+  const u=`${IA}/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=30&sort[]=downloads+desc&output=json`;
+  const r=await fetch(u);if(!r.ok)throw new Error("Search failed ("+r.status+")");
+  return (await r.json()).response.docs;
+}
+async function iaFiles(id){
+  const r=await fetch(`${IA}/metadata/${encodeURIComponent(id)}`);
+  if(!r.ok)throw new Error("Could not load item ("+r.status+")");
+  const m=await r.json();
+  return (m.files||[]).map(f=>({name:f.name,format:f.format||"",size:+f.size||0,title:f.title,track:f.track}));
+}
+const fileUrl=(id,name)=>`${IA}/download/${encodeURIComponent(id)}/${name.split("/").map(encodeURIComponent).join("/")}`;
+function audioTracks(id,files){
+  let mp3=files.filter(f=>/mp3/i.test(f.format)&&!/sample/i.test(f.name));
+  // prefer one quality per recording: 64Kbps for audiobooks (small) else VBR/128k
+  const pref=["64Kbps MP3","VBR MP3","128Kbps MP3","MP3","32Kbps MP3"];
+  for(const p of pref){const s=mp3.filter(f=>f.format===p);if(s.length){mp3=s;break;}}
+  mp3.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  return mp3.map((f,i)=>({title:f.title||f.name.replace(/\.mp3$/i,""),url:fileUrl(id,f.name),size:f.size}));
+}
+function pdfFile(id,files){
+  const p=files.filter(f=>/\.pdf$/i.test(f.name)&&!/_text\.pdf$/i.test(f.name)).sort((a,b)=>b.size-a.size)[0]||files.find(f=>/\.pdf$/i.test(f.name));
+  return p&&{url:fileUrl(id,p.name),size:p.size};
+}
+
+/* ---------- UI ---------- */
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const mb=n=>(n/1048576).toFixed(n>1e8?0:1)+" MB";
+const arr=x=>Array.isArray(x)?x[0]:x;
+
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x===b));
+  tab=b.dataset.t;render();
+});
+
+async function render(){
+  const m=$("#main");
+  if(tab==="mine")return renderMine();
+  const k=KINDS[tab];
+  m.innerHTML=`<div class="bar"><input type="search" id="q" placeholder="Search ${k.label}…"><button class="btn" id="go">Search</button></div><div class="note">${k.hint}</div><div id="res"></div>`;
+  const run=async()=>{
+    const res=$("#res");res.innerHTML='<div class="msg">Searching…</div>';
+    try{
+      const docs=await iaSearch(tab,$("#q").value.trim());
+      if(!docs.length){res.innerHTML='<div class="msg">Nothing found. Try another word.</div>';return;}
+      res.innerHTML=docs.map(d=>`<div class="card"><h3>${esc(d.title)}</h3><small>${esc(arr(d.creator)||"")}</small><div class="row"><button class="btn" data-open="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">${tab==="books"?"Read":"Play"}</button><button class="btn alt" data-save="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">Save offline</button></div></div>`).join("");
+    }catch(e){res.innerHTML=`<div class="msg err">${esc(e.message)}. Check your internet connection.</div>`;}
+  };
+  $("#go").onclick=run;$("#q").onkeydown=e=>{if(e.key==="Enter")run();};
+  $("#res").onclick=e=>{
+    const b=e.target.closest("button");if(!b)return;
+    const d=b.dataset;
+    if(d.open)openOnline(d.open,d.title,d.creator,b);
+    if(d.save)saveOffline(d.save,d.title,d.creator,b);
+  };
+  run();
+}
+
+async function openOnline(id,title,creator,btn){
+  const old=btn.textContent;btn.textContent="Loading…";
+  try{
+    const files=await iaFiles(id);
+    if(tab==="books"){
+      const p=pdfFile(id,files);if(!p)throw new Error("No PDF found for this book");
+      openPdf(p.url,title);
+    }else{
+      const t=audioTracks(id,files);if(!t.length)throw new Error("No audio found");
+      playList(t.map(x=>({...x,album:title,artist:creator,key:id})),0);
+    }
+  }catch(e){alert(e.message);}
+  btn.textContent=old;
+}
+
+async function saveOffline(id,title,creator,btn){
+  const old=btn.textContent;
+  try{
+    btn.textContent="Checking…";
+    const files=await iaFiles(id);
+    const item={key:id,kind:tab,title,creator,added:Date.now()};
+    if(tab==="books"){
+      const p=pdfFile(id,files);if(!p)throw new Error("No PDF found");
+      if(p.size>150e6&&!confirm("This file is "+mb(p.size)+". Save anyway?"))return btn.textContent=old;
+      item.blob=await dl(p.url,btn);
+    }else{
+      const t=audioTracks(id,files),tot=t.reduce((a,x)=>a+x.size,0);
+      if(!t.length)throw new Error("No audio found");
+      if(!confirm(`Save ${t.length} track(s), about ${mb(tot)}, to this phone?`))return btn.textContent=old;
+      item.tracks=[];
+      for(let i=0;i<t.length;i++){
+        btn.textContent=`Saving ${i+1}/${t.length}…`;
+        item.tracks.push({title:t[i].title,blob:await dl(t[i].url)});
+      }
+    }
+    await putOne(item);btn.textContent="Saved ✓";
+  }catch(e){alert("Could not save: "+e.message+"\nYou can still stream it online.");btn.textContent=old;}
+}
+async function dl(url,btn){
+  const r=await fetch(url);if(!r.ok)throw new Error("Download failed ("+r.status+")");
+  return await r.blob();
+}
+
+async function renderMine(){
+  const m=$("#main"),items=(await getAll()).sort((a,b)=>b.added-a.added);
+  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own PDFs / audio files<input type="file" id="up" multiple accept=".pdf,audio/*" hidden></label></div>
+  <div class="note">Everything here is stored on this phone and works without internet.</div><div id="list"></div>`;
+  $("#up").onchange=async e=>{
+    for(const f of e.target.files){
+      const isPdf=/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name);
+      const title=f.name.replace(/\.[^.]+$/,"");
+      await putOne(isPdf?{key:"local-"+Date.now()+f.name,kind:"books",title,creator:"My file",added:Date.now(),blob:f}
+        :{key:"local-"+Date.now()+f.name,kind:/audiobook/i.test(f.name)?"audiobooks":"music",title,creator:"My file",added:Date.now(),tracks:[{title,blob:f}]});
+    }
+    renderMine();
+  };
+  const l=$("#list");
+  if(!items.length){l.innerHTML='<div class="msg">Nothing saved yet. Use “Save offline” on a search result, or add your own files above.</div>';return;}
+  const icon={books:"📖",audiobooks:"🎧",music:"🎵"};
+  l.innerHTML=items.map(i=>`<div class="card"><h3>${icon[i.kind]||""} ${esc(i.title)}</h3><small>${esc(i.creator)}${i.tracks?" · "+i.tracks.length+" track(s)":""}</small><div class="row"><button class="btn" data-play="${esc(i.key)}">${i.kind==="books"?"Read":"Play"}</button><button class="btn alt" data-del="${esc(i.key)}">Delete</button></div></div>`).join("");
+  l.onclick=async e=>{
+    const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.del){if(confirm("Delete this from the phone?")){await delOne(b.dataset.del);renderMine();}}
+    if(b.dataset.play){
+      const i=await getOne(b.dataset.play);
+      if(i.blob)openPdf(URL.createObjectURL(i.blob),i.title);
+      else playList(i.tracks.map(t=>({title:t.title,url:URL.createObjectURL(t.blob),album:i.title,artist:i.creator,key:i.key})),0);
+    }
+  };
+}
+
+/* ---------- audio player (with resume + lock-screen controls) ---------- */
+const au=$("#audio");
+function playList(list,i){queue=list;qi=i;playIdx();}
+function posKey(t){return "pos:"+t.key+":"+t.title;}
+function playIdx(){
+  const t=queue[qi];if(!t)return;
+  $("#player").style.display="block";
+  $("#ptitle").textContent=`${t.title} — ${t.album||""}`;
+  au.src=t.url;
+  const p=+localStorage.getItem(posKey(t))||0;
+  au.onloadedmetadata=()=>{if(p>5&&p<au.duration-5)au.currentTime=p;};
+  au.play().catch(()=>{});
+  if("mediaSession"in navigator){
+    navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist||"",album:t.album||""});
+    navigator.mediaSession.setActionHandler("nexttrack",next);
+    navigator.mediaSession.setActionHandler("previoustrack",prev);
+  }
+}
+const next=()=>{if(qi<queue.length-1){qi++;playIdx();}};
+const prev=()=>{if(qi>0){qi--;playIdx();}};
+au.onended=next;
+au.ontimeupdate=()=>{const t=queue[qi];if(t&&Math.floor(au.currentTime)%5===0)localStorage.setItem(posKey(t),au.currentTime);};
+$("#pnext").onclick=next;$("#pprev").onclick=prev;
+$("#pclose").onclick=()=>{au.pause();$("#player").style.display="none";};
+
+/* ---------- PDF viewer ---------- */
+let pdf=null,pg=1,scale=1.2;
+async function openPdf(url,title){
+  if(!window.pdfjsLib){alert("The PDF reader needs internet the first time it loads. Open the app once online, then it works offline.");return;}
+  pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  $("#viewer").style.display="flex";$("#vinfo").textContent="Loading…";
+  try{
+    pdf=await pdfjsLib.getDocument(url).promise;
+    pg=+localStorage.getItem("pg:"+title)||1;if(pg>pdf.numPages)pg=1;
+    pdf._title=title;showPage();
+  }catch(e){
+    $("#vinfo").textContent="Couldn't open";
+    alert("Couldn't open this PDF inside the app ("+e.message+"). Opening it in your browser instead.");
+    window.open(url,"_blank");$("#viewer").style.display="none";
+  }
+}
+async function showPage(){
+  const p=await pdf.getPage(pg),w=$("#vwrap").clientWidth-12;
+  const vp0=p.getViewport({scale:1}),vp=p.getViewport({scale:Math.min(3,w/vp0.width*scale/1.2)*(window.devicePixelRatio>1?1.5:1)});
+  const c=$("#vcanvas");c.width=vp.width;c.height=vp.height;
+  await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+  $("#vinfo").textContent=`${pg} / ${pdf.numPages}`;
+  localStorage.setItem("pg:"+pdf._title,pg);$("#vwrap").scrollTop=0;
+}
+$("#vnext").onclick=()=>{if(pg<pdf.numPages){pg++;showPage();}};
+$("#vprev").onclick=()=>{if(pg>1){pg--;showPage();}};
+$("#vzoom").onclick=()=>{scale=scale>=2.4?1.2:scale+0.6;showPage();};
+$("#vclose").onclick=()=>{$("#viewer").style.display="none";pdf=null;};
+
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+render();
+</script>
+</body>
+</html>
