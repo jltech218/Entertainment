@@ -33,14 +33,16 @@ input{width:100%;padding:12px;border-radius:12px;border:0;background:var(--card)
 .how li{margin-bottom:8px;color:var(--mu)}.how b{color:var(--tx)}
 </style></head><body>
 <h1>🎧 Tunes</h1>
-<nav><button data-t="pl" class="on">Playlists</button><button data-t="arch">Search</button><button data-t="how">Set up</button></nav>
+<nav><button data-t="pl" class="on">Playlists</button><button data-t="radio">Radio</button><button data-t="arch">Archive</button><button data-t="how">Set up</button></nav>
 
 <section id="pl" class="on"></section>
-<section id="arch"><input id="aq" placeholder="Search free music (artist, album, genre)" enterkeyhint="search"><div id="al"></div></section>
+<section id="radio"><input id="rq" placeholder="Search radio stations (e.g. lofi, jazz, 80s)" enterkeyhint="search"><div id="rl"></div><div class="msg">Stations: SomaFM, Radio Paradise and the free Radio Browser directory.</div></section>
+<section id="arch"><input id="aq" placeholder="Search free music on the Internet Archive" enterkeyhint="search"><div id="al"></div></section>
 <section id="how" class="how"><h2>Play continuously in the background</h2><ol>
 <li><b>Install it.</b> Chrome menu ⋮ → <b>Add to Home screen</b> → Install. It then opens like a normal app.</li>
+<li><b>Radio first.</b> Radio streams never end, so they are the most reliable "keep playing" option. Playlists start with radio and move to the next station if one fails.</li>
 <li><b>Screen off.</b> Audio keeps playing when the screen locks; use the lock-screen controls. If it stops, Android Settings → Apps → Chrome (or Tunes) → Battery → <b>Unrestricted</b>.</li>
-<li><b>Play</b> queues many free tracks from the Internet Archive and moves to the next one by itself. Tap ⏭ to skip.</li>
+<li><b>Archive mix</b> queues many free tracks and goes on to the next one by itself.</li>
 <li><b>YouTube Music, Bandcamp, SoundCloud</b> buttons open those services for each vibe. They don't allow other apps to play their music, so use their own apps: YouTube Music free tier plays with the screen on (background play needs Premium), SoundCloud and Bandcamp apps play in the background free. Make one playlist per vibe there and keep it on repeat.</li>
 </ol></section>
 
@@ -104,10 +106,17 @@ async function archiveMix(query,label,btn){
 const pl=$('#pl');
 PL.forEach((p,i)=>{
   const d=document.createElement('div');d.className='pl';d.style.background=`linear-gradient(135deg,${p.c},#1b1830)`;
-  d.innerHTML=`<h2>${p.e} ${p.n}</h2><p>${p.v}</p><div class="row"><button class="btn big" data-a>▶ Play</button><a class="btn" target="_blank" rel="noopener" href="https://music.youtube.com/search?q=${q(p.yt)}">YouTube Music</a><a class="btn" target="_blank" rel="noopener" href="https://bandcamp.com/tag/${q(p.bc)}">Bandcamp</a><a class="btn" target="_blank" rel="noopener" href="https://soundcloud.com/search/sets?q=${q(p.sc)}">SoundCloud</a></div>`;
+  d.innerHTML=`<h2>${p.e} ${p.n}</h2><p>${p.v}</p><div class="row"><button class="btn big" data-r>▶ Radio</button><button class="btn" data-a>Archive mix</button><a class="btn" target="_blank" rel="noopener" href="https://music.youtube.com/search?q=${q(p.yt)}">YouTube Music</a><a class="btn" target="_blank" rel="noopener" href="https://bandcamp.com/tag/${q(p.bc)}">Bandcamp</a><a class="btn" target="_blank" rel="noopener" href="https://soundcloud.com/search/sets?q=${q(p.sc)}">SoundCloud</a></div>`;
+  d.querySelector('[data-r]').onclick=()=>play(p.s,0,p.n);
   d.querySelector('[data-a]').onclick=e=>archiveMix(p.a,p.n,e.target);
   pl.append(d)});
-function items_unused(list,box,mk){box.innerHTML='';list.forEach((t,i)=>{const d=document.createElement('div');d.className='item';d.innerHTML=`<div class="t"><b></b><span></span></div><button>▶</button>`;d.querySelector('b').textContent=t.n;d.querySelector('span').textContent=t.sub||'';d.querySelector('button').onclick=()=>play(list.map(x=>({...x,live:mk})),i,'');box.append(d)})}
+function items(list,box,mk){box.innerHTML='';list.forEach((t,i)=>{const d=document.createElement('div');d.className='item';d.innerHTML=`<div class="t"><b></b><span></span></div><button>▶</button>`;d.querySelector('b').textContent=t.n;d.querySelector('span').textContent=t.sub||'';d.querySelector('button').onclick=()=>play(list.map(x=>({...x,live:mk})),i,'');box.append(d)})}
+const featured=[...Object.keys(SOMA).map(i=>({n:'SomaFM '+SOMA[i],sub:'Free internet radio',u:`https://ice1.somafm.com/${i}-128-mp3`})),...RP.map(r=>({...r,sub:'Free internet radio'}))];
+items(featured,$('#rl'),true);
+let rt;$('#rq').oninput=e=>{clearTimeout(rt);const v=e.target.value.trim();if(!v)return items(featured,$('#rl'),true);rt=setTimeout(async()=>{$('#rl').innerHTML='<div class="msg">Searching…</div>';
+  try{const r=await fetch('https://de1.api.radio-browser.info/json/stations/search?'+new URLSearchParams({name:v,limit:40,hidebroken:true,order:'votes',reverse:true,codec:'MP3'}));
+  const d=await r.json();const l=d.filter(x=>x.url_resolved&&x.url_resolved.startsWith('https')).map(x=>({n:x.name.trim(),sub:[x.country,x.tags&&x.tags.split(',').slice(0,2).join(', ')].filter(Boolean).join(' · '),u:x.url_resolved}));
+  l.length?items(l,$('#rl'),true):$('#rl').innerHTML='<div class="msg">No stations found.</div>'}catch(e){$('#rl').innerHTML='<div class="msg">Station search is offline. Try the featured list.</div>'}},450)};
 let at;$('#aq').oninput=e=>{clearTimeout(at);const v=e.target.value.trim();if(!v)return;at=setTimeout(async()=>{$('#al').innerHTML='<div class="msg">Searching…</div>';
   try{const docs=await ia(`(${v}) AND mediatype:audio AND (collection:netlabels OR collection:78rpm OR collection:etree OR collection:opensource_audio OR collection:audio_music)`,25);
   const l=docs.map(d=>({n:d.title,sub:[].concat(d.creator||[])[0]||'Internet Archive',id:d.identifier}));$('#al').innerHTML='';
