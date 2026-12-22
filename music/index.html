@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14121f"><link rel="manifest" href="manifest.json">
+<title>Tunes</title>
+<style>
+:root{--bg:#14121f;--card:#1f1c30;--tx:#f2f0fa;--mu:#9b97b5;--ac:#8b7cff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;padding-bottom:190px}
+h1{font-size:22px;margin:0;padding:16px 16px 4px}
+nav{display:flex;gap:6px;padding:8px 12px;position:sticky;top:0;background:var(--bg);z-index:5}
+nav button{flex:1;padding:10px 4px;border:0;border-radius:20px;background:var(--card);color:var(--mu);font-size:14px}
+nav button.on{background:var(--ac);color:#fff}
+section{display:none;padding:8px 12px}section.on{display:block}
+.pl{border-radius:16px;padding:14px;margin-bottom:12px;color:#fff}
+.pl h2{margin:0 0 2px;font-size:19px}.pl p{margin:0 0 10px;opacity:.9;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.btn{border:0;border-radius:18px;padding:9px 14px;background:rgba(255,255,255,.22);color:#fff;font-size:14px;text-decoration:none}
+.btn.big{background:#fff;color:#222;font-weight:600}
+.item{display:flex;align-items:center;gap:10px;background:var(--card);padding:12px;border-radius:12px;margin-bottom:8px}
+.item .t{flex:1;min-width:0}.item .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t span{color:var(--mu);font-size:13px}
+.item button{border:0;background:var(--ac);color:#fff;border-radius:50%;width:40px;height:40px;font-size:16px}
+input{width:100%;padding:12px;border-radius:12px;border:0;background:var(--card);color:var(--tx);font-size:16px;margin-bottom:8px}
+.msg{color:var(--mu);padding:12px;font-size:14px}
+#bar{position:fixed;left:0;right:0;bottom:0;background:#26223c;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #38335a;z-index:9}
+#bar .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar .s{color:var(--mu);font-size:13px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ctl{display:flex;justify-content:center;gap:18px;align-items:center}
+#ctl button{border:0;background:none;color:var(--tx);font-size:26px;padding:4px 10px}
+#ctl #pp{background:var(--ac);border-radius:50%;width:52px;height:52px;font-size:22px}
+#seek{width:100%;margin:2px 0}
+.how li{margin-bottom:8px;color:var(--mu)}.how b{color:var(--tx)}
+</style></head><body>
+<h1>🎧 Tunes</h1>
+<nav><button data-t="pl" class="on">Playlists</button><button data-t="radio">Radio</button><button data-t="arch">Archive</button><button data-t="how">Set up</button></nav>
+
+<section id="pl" class="on"></section>
+<section id="radio"><input id="rq" placeholder="Search radio stations (e.g. lofi, jazz, 80s)" enterkeyhint="search"><div id="rl"></div><div class="msg">Stations: SomaFM, Radio Paradise and the free Radio Browser directory.</div></section>
+<section id="arch"><input id="aq" placeholder="Search free music on the Internet Archive" enterkeyhint="search"><div id="al"></div></section>
+<section id="how" class="how"><h2>Play continuously in the background</h2><ol>
+<li><b>Install it.</b> Chrome menu ⋮ → <b>Add to Home screen</b> → Install. It then opens like a normal app.</li>
+<li><b>Radio first.</b> Radio streams never end, so they are the most reliable "keep playing" option. Playlists start with radio and move to the next station if one fails.</li>
+<li><b>Screen off.</b> Audio keeps playing when the screen locks; use the lock-screen controls. If it stops, Android Settings → Apps → Chrome (or Tunes) → Battery → <b>Unrestricted</b>.</li>
+<li><b>Archive mix</b> queues many free tracks and goes on to the next one by itself.</li>
+<li><b>YouTube Music, Bandcamp, SoundCloud</b> buttons open those services for each vibe. They don't allow other apps to play their music, so use their own apps: YouTube Music free tier plays with the screen on (background play needs Premium), SoundCloud and Bandcamp apps play in the background free. Make one playlist per vibe there and keep it on repeat.</li>
+</ol></section>
+
+<div id="bar"><div class="n" id="nm">Pick something to play</div><div class="s" id="sb">&nbsp;</div>
+<input type="range" id="seek" min="0" max="1000" value="0" style="display:none">
+<div id="ctl"><button id="pv">⏮</button><button id="pp">▶</button><button id="nx">⏭</button></div></div>
+<audio id="au" preload="none"></audio>
+<script>
+const $=s=>document.querySelector(s),au=$('#au');
+const S=(id,n)=>({n,u:`https://ice1.somafm.com/${id}-128-mp3`});
+const SOMA={groovesalad:'Groove Salad',deepspaceone:'Deep Space One',dronezone:'Drone Zone',lush:'Lush',fluid:'Fluid',secretagent:'Secret Agent',illstreet:'Illinois Street Lounge',beatblender:'Beat Blender',defcon:'DEF CON Radio',u80s:'Underground 80s',seventies:'Left Coast 70s',folkfwd:'Folk Forward',bootliquor:'Boot Liquor',cliqhop:'cliqhop idm',spacestation:'Space Station Soma',thistle:'ThistleRadio',indiepop:'Indie Pop Rocks',poptron:'PopTron',sonicuniverse:'Sonic Universe','7soul':'Seven Inch Soul',vaporwaves:'Vaporwaves',synphaera:'Synphaera'};
+const st=(...ids)=>ids.map(i=>S(i,'SomaFM '+SOMA[i]));
+const RP=[{n:'Radio Paradise Mellow',u:'https://stream.radioparadise.com/mellow-128'},{n:'Radio Paradise Main',u:'https://stream.radioparadise.com/mp3-128'},{n:'Radio Paradise Rock',u:'https://stream.radioparadise.com/rock-128'}];
+const q=t=>encodeURIComponent(t);
+const PL=[
+{e:'🎯',n:'Focus',c:'#3b5bdb',v:'Calm, no-lyrics ambient and downtempo that fades into the background. Good for study and marking.',s:[...st('groovesalad','deepspaceone','dronezone','lush')],a:'collection:netlabels AND subject:ambient AND mediatype:audio',yt:'focus ambient',bc:'ambient',sc:'focus ambient'},
+{e:'💪',n:'Workout',c:'#e8590c',v:'High energy beats, electronic and big drums to keep you moving.',s:st('beatblender','defcon','fluid','poptron'),a:'collection:netlabels AND (subject:electro OR subject:breakbeat OR subject:techno) AND mediatype:audio',yt:'workout',bc:'electronic',sc:'workout'},
+{e:'🌙',n:'Late night',c:'#5f3dc4',v:'Moody lo-fi, chillout and dreamy synths for after dark. Think A.MeloFi.',s:[...st('secretagent','synphaera','vaporwaves'),RP[0]],a:'collection:netlabels AND (subject:chillout OR subject:downtempo OR subject:lofi) AND mediatype:audio',yt:'late night lofi',bc:'lo-fi',sc:'late night lofi'},
+{e:'🌧️',n:'Rainy day',c:'#0b7285',v:'Soft acoustic, folk and piano. Warm blanket, hot drink, rain on the window.',s:[...st('folkfwd','thistle'),RP[0],...st('lush')],a:'collection:netlabels AND (subject:piano OR subject:acoustic OR subject:folk) AND mediatype:audio',yt:'rainy day acoustic',bc:'acoustic',sc:'rainy day'},
+{e:'🍝',n:'Dinner',c:'#c2255c',v:'Smooth jazz, lounge and soul for a relaxed evening with company.',s:st('illstreet','7soul','sonicuniverse'),a:'collection:78rpm AND (subject:jazz) AND mediatype:audio',yt:'dinner jazz',bc:'jazz',sc:'dinner jazz'},
+{e:'📼',n:'Throwback',c:'#2b8a3e',v:'Old favourites: 70s, 80s, vintage records and classic rock.',s:[...st('u80s','seventies'),RP[1],RP[2]],a:'collection:78rpm AND mediatype:audio',yt:'throwback hits',bc:'80s',sc:'throwback'}];
+
+let queue=[],qi=0,ctx=null;
+const nm=$('#nm'),sb=$('#sb'),pp=$('#pp'),seek=$('#seek');
+function load(i){
+  qi=(i+queue.length)%queue.length;const t=queue[qi];
+  nm.textContent=t.n;sb.textContent=t.sub||'';
+  au.src=t.u;au.play().catch(()=>{});seek.style.display=t.live?'none':'block';
+  if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:t.n,artist:t.sub||'Tunes',album:ctx||''});}
+}
+function play(list,start=0,c=''){queue=list;ctx=c;load(start)}
+function next(){if(!queue.length)return;load(qi+1)}
+au.onended=next;
+au.onerror=()=>{sb.textContent='Could not play, trying next…';if(queue.length>1)setTimeout(next,1200)};
+au.onplay=()=>pp.textContent='⏸';au.onpause=()=>pp.textContent='▶';
+au.ontimeupdate=()=>{if(au.duration&&isFinite(au.duration))seek.value=au.currentTime/au.duration*1000};
+seek.oninput=()=>{if(au.duration)au.currentTime=seek.value/1000*au.duration};
+pp.onclick=()=>au.paused?au.play():au.pause();$('#nx').onclick=next;$('#pv').onclick=()=>queue.length&&load(qi-1);
+if('mediaSession' in navigator){const m=navigator.mediaSession;m.setActionHandler('play',()=>au.play());m.setActionHandler('pause',()=>au.pause());m.setActionHandler('nexttrack',next);m.setActionHandler('previoustrack',()=>load(qi-1));}
+
+async function ia(query,n=30){
+  const r=await fetch('https://archive.org/advancedsearch.php?'+new URLSearchParams({q:query,rows:60,output:'json','sort[]':'downloads desc'})+'&fl[]=identifier&fl[]=title&fl[]=creator');
+  const d=(await r.json()).response.docs;
+  return d.sort(()=>Math.random()-.5).slice(0,n);
+}
+async function tracks(id,title,cre){
+  const r=await fetch('https://archive.org/metadata/'+id);const d=await r.json();
+  return (d.files||[]).filter(f=>/MP3$/i.test(f.format)).slice(0,8).map(f=>({n:(f.title||f.name.replace(/\.mp3$/i,'')),sub:(cre||title||id),u:`https://archive.org/download/${id}/${encodeURIComponent(f.name)}`}));
+}
+async function archiveMix(query,label,btn){
+  const o=btn.textContent;btn.textContent='Loading…';
+  try{const docs=await ia(query);let out=[],k=0;
+    const cre=d=>[].concat(d.creator||[])[0];
+    for(;k<docs.length&&out.length<4;k++){try{out.push(...await tracks(docs[k].identifier,docs[k].title,cre(docs[k])))}catch(e){}}
+    if(!out.length)throw 0;
+    play(out,0,label);
+    (async()=>{for(;k<docs.length;k++){try{const t=await tracks(docs[k].identifier,docs[k].title,cre(docs[k]));if(ctx!==label)return;queue.push(...t)}catch(e){}}})();
+  }catch(e){sb.textContent='Archive was unreachable. Try again or use radio.'}
+  btn.textContent=o;
+}
+const pl=$('#pl');
+PL.forEach((p,i)=>{
+  const d=document.createElement('div');d.className='pl';d.style.background=`linear-gradient(135deg,${p.c},#1b1830)`;
+  d.innerHTML=`<h2>${p.e} ${p.n}</h2><p>${p.v}</p><div class="row"><button class="btn big" data-r>▶ Radio</button><button class="btn" data-a>Archive mix</button><a class="btn" target="_blank" rel="noopener" href="https://music.youtube.com/search?q=${q(p.yt)}">YouTube Music</a><a class="btn" target="_blank" rel="noopener" href="https://bandcamp.com/tag/${q(p.bc)}">Bandcamp</a><a class="btn" target="_blank" rel="noopener" href="https://soundcloud.com/search/sets?q=${q(p.sc)}">SoundCloud</a></div>`;
+  d.querySelector('[data-r]').onclick=()=>play(p.s,0,p.n);
+  d.querySelector('[data-a]').onclick=e=>archiveMix(p.a,p.n,e.target);
+  pl.append(d)});
+function items(list,box,mk){box.innerHTML='';list.forEach((t,i)=>{const d=document.createElement('div');d.className='item';d.innerHTML=`<div class="t"><b></b><span></span></div><button>▶</button>`;d.querySelector('b').textContent=t.n;d.querySelector('span').textContent=t.sub||'';d.querySelector('button').onclick=()=>play(list.map(x=>({...x,live:mk})),i,'');box.append(d)})}
+const featured=[...Object.keys(SOMA).map(i=>({n:'SomaFM '+SOMA[i],sub:'Free internet radio',u:`https://ice1.somafm.com/${i}-128-mp3`})),...RP.map(r=>({...r,sub:'Free internet radio'}))];
+items(featured,$('#rl'),true);
+let rt;$('#rq').oninput=e=>{clearTimeout(rt);const v=e.target.value.trim();if(!v)return items(featured,$('#rl'),true);rt=setTimeout(async()=>{$('#rl').innerHTML='<div class="msg">Searching…</div>';
+  try{const r=await fetch('https://de1.api.radio-browser.info/json/stations/search?'+new URLSearchParams({name:v,limit:40,hidebroken:true,order:'votes',reverse:true,codec:'MP3'}));
+  const d=await r.json();const l=d.filter(x=>x.url_resolved&&x.url_resolved.startsWith('https')).map(x=>({n:x.name.trim(),sub:[x.country,x.tags&&x.tags.split(',').slice(0,2).join(', ')].filter(Boolean).join(' · '),u:x.url_resolved}));
+  l.length?items(l,$('#rl'),true):$('#rl').innerHTML='<div class="msg">No stations found.</div>'}catch(e){$('#rl').innerHTML='<div class="msg">Station search is offline. Try the featured list.</div>'}},450)};
+let at;$('#aq').oninput=e=>{clearTimeout(at);const v=e.target.value.trim();if(!v)return;at=setTimeout(async()=>{$('#al').innerHTML='<div class="msg">Searching…</div>';
+  try{const docs=await ia(`(${v}) AND mediatype:audio AND (collection:netlabels OR collection:78rpm OR collection:etree OR collection:opensource_audio OR collection:audio_music)`,25);
+  const l=docs.map(d=>({n:d.title,sub:[].concat(d.creator||[])[0]||'Internet Archive',id:d.identifier}));$('#al').innerHTML='';
+  if(!l.length)return $('#al').innerHTML='<div class="msg">Nothing found.</div>';
+  l.forEach(x=>{const d=document.createElement('div');d.className='item';d.innerHTML=`<div class="t"><b></b><span></span></div><button>▶</button>`;d.querySelector('b').textContent=x.n;d.querySelector('span').textContent=x.sub;
+    d.querySelector('button').onclick=async e=>{e.target.textContent='…';try{const t=await tracks(x.id,x.n,x.sub);if(!t.length)throw 0;play(t,0,x.n)}catch(_){sb.textContent='No playable MP3 in that item.'}e.target.textContent='▶'};$('#al').append(d)})}
+  catch(e){$('#al').innerHTML='<div class="msg">Search failed. Check your connection.</div>'}},500)};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
