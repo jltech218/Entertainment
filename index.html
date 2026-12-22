@@ -60,9 +60,11 @@ input[type=search]{flex:1;padding:12px;border:1px solid #bbb;border-radius:8px;f
 
 <div id="viewer">
   <div class="top"><button class="btn" id="vclose">✕ Close</button><button class="btn alt" id="vprev">◀</button><span id="vinfo"></span><button class="btn alt" id="vnext">▶</button><button class="btn alt" id="vzoom">Zoom</button></div>
-  <div id="vwrap"><canvas id="vcanvas"></canvas></div>
+  <div id="vwrap"><canvas id="vcanvas"></canvas><div id="ebook" style="display:none;height:100%;background:#fff"></div></div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 "use strict";
@@ -201,11 +203,11 @@ async function dl(url,btn){
 
 async function renderMine(){
   const m=$("#main"),items=(await getAll()).sort((a,b)=>b.added-a.added);
-  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own PDFs / audio files<input type="file" id="up" multiple accept=".pdf,audio/*" hidden></label></div>
+  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own PDFs / audio files<input type="file" id="up" multiple accept=".pdf,.epub,application/pdf,application/epub+zip,audio/*" hidden></label></div>
   <div class="note">Everything here is stored on this phone and works without internet.</div><div id="list"></div>`;
   $("#up").onchange=async e=>{
     for(const f of e.target.files){
-      const isPdf=/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name);
+      const isPdf=/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)||/\.epub$/i.test(f.name);
       const title=f.name.replace(/\.[^.]+$/,"");
       await putOne(isPdf?{key:"local-"+Date.now()+f.name,kind:"books",title,creator:"My file",added:Date.now(),blob:f}
         :{key:"local-"+Date.now()+f.name,kind:/audiobook/i.test(f.name)?"audiobooks":"music",title,creator:"My file",added:Date.now(),tracks:[{title,blob:f}]});
@@ -221,7 +223,8 @@ async function renderMine(){
     if(b.dataset.del){if(confirm("Delete this from the phone?")){await delOne(b.dataset.del);renderMine();}}
     if(b.dataset.play){
       const i=await getOne(b.dataset.play);
-      if(i.blob)openPdf(URL.createObjectURL(i.blob),i.title);
+      if(i.blob&&(/epub/i.test(i.blob.type)||/\.epub$/i.test(i.key)))openEpub(i.blob,i.title);
+      else if(i.blob)openPdf(URL.createObjectURL(i.blob),i.title);
       else playList(i.tracks.map(t=>({title:t.title,url:URL.createObjectURL(t.blob),album:i.title,artist:i.creator,key:i.key})),0);
     }
   };
@@ -252,6 +255,27 @@ au.ontimeupdate=()=>{const t=queue[qi];if(t&&Math.floor(au.currentTime)%5===0)lo
 $("#pnext").onclick=next;$("#pprev").onclick=prev;
 $("#pclose").onclick=()=>{au.pause();$("#player").style.display="none";};
 
+/* ---------- EPUB viewer ---------- */
+let rend=null;
+async function openEpub(blob,title){
+  if(!window.ePub){alert("The ebook reader needs internet the first time it loads. Open the app once online first.");return;}
+  $("#viewer").style.display="flex";$("#vcanvas").style.display="none";
+  const box=$("#ebook");box.style.display="block";box.innerHTML="";$("#vinfo").textContent="Loading…";
+  try{
+    const book=ePub(await blob.arrayBuffer());
+    rend=book.renderTo("ebook",{width:"100%",height:"100%",flow:"paginated",spread:"none"});
+    const saved=localStorage.getItem("cfi:"+title);
+    await rend.display(saved||undefined);
+    rend.on("relocated",l=>{localStorage.setItem("cfi:"+title,l.start.cfi);$("#vinfo").textContent=title.slice(0,24);});
+    rend._book=book;
+  }catch(e){alert("Couldn't open this ebook ("+e.message+")");closeViewer();}
+}
+function closeViewer(){
+  $("#viewer").style.display="none";pdf=null;
+  if(rend){try{rend.destroy();}catch(e){}rend=null;}
+  $("#ebook").style.display="none";$("#vcanvas").style.display="block";
+}
+
 /* ---------- PDF viewer ---------- */
 let pdf=null,pg=1,scale=1.2;
 async function openPdf(url,title){
@@ -276,10 +300,10 @@ async function showPage(){
   $("#vinfo").textContent=`${pg} / ${pdf.numPages}`;
   localStorage.setItem("pg:"+pdf._title,pg);$("#vwrap").scrollTop=0;
 }
-$("#vnext").onclick=()=>{if(pg<pdf.numPages){pg++;showPage();}};
-$("#vprev").onclick=()=>{if(pg>1){pg--;showPage();}};
-$("#vzoom").onclick=()=>{scale=scale>=2.4?1.2:scale+0.6;showPage();};
-$("#vclose").onclick=()=>{$("#viewer").style.display="none";pdf=null;};
+$("#vnext").onclick=()=>{if(rend)return rend.next();if(pg<pdf.numPages){pg++;showPage();}};
+$("#vprev").onclick=()=>{if(rend)return rend.prev();if(pg>1){pg--;showPage();}};
+$("#vzoom").onclick=()=>{if(rend){const f=rend._f=((rend._f||100)>=160?100:(rend._f||100)+20);rend.themes.fontSize(f+"%");return;}scale=scale>=2.4?1.2:scale+0.6;showPage();};
+$("#vclose").onclick=closeViewer;
 
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 render();
