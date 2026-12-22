@@ -1,4 +1,4 @@
-const C="mylib-v6";
+const C="mylib-v7";
 const SHELL=["./","index.html","manifest.json","icon-192.png","icon-512.png",
 "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
 "jszip.min.js",

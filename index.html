@@ -473,11 +473,11 @@ async function renderBooks(){
   <ol>
    <li>On a computer, open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud → New project</a>, name it “My Library”, and create it.</li>
    <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> and press Enable.</li>
-   <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth platform</a>, set up the app: name “My Library”, your Gmail as support email, audience External, your Gmail as contact.</li>
-   <li>Under Audience, add your Gmail as a Test user (or press “Publish app” so you aren’t asked to sign in again every 7 days).</li>
+   <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth platform</a>, set up the app: name “My Library”, your Gmail as support email, audience External, your Gmail as contact, and for Audience choose <b>Personal</b> if it is offered (only your account can sign in, so no “unverified” warning and no weekly sign-in). If you only see External, choose that.</li>
+   <li>Only if you had to choose External: under Audience add your Gmail as a Test user (Google may then ask you to sign in again every 7 days).</li>
    <li>Under Data Access, add the scope <b>…/auth/drive.readonly</b> (read-only).</li>
    <li>Under Clients, create a client: type <b>Web application</b>, Authorized JavaScript origin <b>https://jltech218.github.io</b>. Copy the Client ID.</li>
-   <li>Paste it below, then tap Sync Google Drive. Google will warn the app is “unverified”: tap Advanced, then “Go to My Library”, then Allow.</li>
+   <li>Paste it below, then tap Sync Google Drive. If Google warns the app is “unverified”, tap Advanced, then “Go to My Library”, then Allow.</li>
   </ol>
   <input type="text" id="gdid" placeholder="Client ID ending in .apps.googleusercontent.com" value="${esc(gdId())}" autocomplete="off">
   <div class="row"><button class="btn" id="gdsave">Save Client ID</button>${gdOn?'<button class="btn alt" id="gdoff">Disconnect Google Drive</button>':""}</div></details>`;
