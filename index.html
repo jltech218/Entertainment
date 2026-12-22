@@ -118,7 +118,7 @@ const delOne=k=>tx("readwrite",s=>s.delete(k));
 const KINDS={
   books:{label:"books",q:t=>`(${t}) AND mediatype:texts AND format:(Text PDF) AND -access-restricted-item:true AND -collection:(inlibrary OR printdisabled)`,hint:"Free, publicly available books with a PDF (e.g. classics, old texts)."},
   audiobooks:{label:"audiobooks",q:t=>`(${t}) AND collection:librivoxaudio AND mediatype:audio`,hint:"LibriVox: free audiobooks read by volunteers. Public domain."},
-  music:{label:"music",q:t=>`(${t}) AND mediatype:audio AND (collection:netlabels OR collection:freemusicarchive OR collection:opensource_audio) AND -collection:(librivoxaudio OR podcasts OR radioprograms) AND -access-restricted-item:true`,hint:"Free & Creative Commons music (netlabels, Free Music Archive). Check each item's licence on archive.org."}
+  music:{label:"music",q:t=>`(${t}) AND mediatype:audio AND format:(VBR MP3) AND licenseurl:* AND (collection:netlabels OR collection:freemusicarchive) AND -access-restricted-item:true`,hint:"Creative Commons albums from independent netlabels and Free Music Archive. The licence is shown on each album; check it before reusing a track."}
   ,videos:{label:"videos",q:t=>`(${t}) AND mediatype:movies AND (collection:opensource_movies OR collection:feature_films OR collection:prelinger OR collection:classic_tv) AND -access-restricted-item:true`,hint:"Free public-domain and open films & videos from the Internet Archive."}
 };
 const PICKS={
@@ -126,13 +126,13 @@ const PICKS={
    _quick:["Science of Getting Rich","Think and Grow Rich","Meditations Marcus Aurelius","Art of War","The Prince","As a Man Thinketh"]},
  audiobooks:{"Business":"business","Self-improvement":"self help","Philosophy":"philosophy","Psychology":"psychology","Classics":"classic","Adventure":"adventure","Mystery":"mystery",
    _quick:["Meditations","Art of War","The Prince","Science of Getting Rich","Think and Grow Rich"]},
- music:{"Lo-fi":"lofi OR lo-fi","Chill":"chill OR chillout","Ambient":"ambient","Jazz":"jazz","Classical":"classical piano","Electronic":"electronic","Downtempo":"downtempo","Acoustic":"acoustic",
-   _quick:["HoliznaCC0","Public Domain Lofi","Winter Lofi","Kevin MacLeod"]},
+ music:{"Lo-fi":"subject:(lofi OR lo-fi OR \"lo fi\") OR title:(lofi OR lo-fi)","Chill":"subject:(chillout OR chill OR downtempo)","Ambient":"subject:(ambient)","Jazz":"subject:(jazz)","Piano":"subject:(piano) OR title:(piano)","Classical":"subject:(classical)","Acoustic":"subject:(acoustic OR folk)","Electronic":"subject:(electronic)",
+   _quick:["Lush Life","Nightwalker","Clinical Jazz","Retrovision"]},
  videos:{"Documentary":"documentary","Business":"business","Education":"educational","Classic film":"classic film","Animation":"animation",_quick:[]}
 };
 async function iaSearch(kind,text){
   const q=KINDS[kind].q(text||"*");
-  const u=`${IA}/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=30${text?"":"&sort[]=downloads+desc"}&output=json`;
+  const u=`${IA}/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&rows=30${text?"":"&sort[]=downloads+desc"}&output=json`;
   const r=await fetch(u);if(!r.ok)throw new Error("Search failed ("+r.status+")");
   return (await r.json()).response.docs;
 }
@@ -165,6 +165,7 @@ addEventListener("popstate",()=>{const f=overlays.pop();if(f)f();});
 /* ---------- UI ---------- */
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const mb=n=>(n/1048576).toFixed(n>1e8?0:1)+" MB";
+function licChip(u){u=arr(u);const m=u&&String(u).match(/licenses\/([a-z\-]+)\/([\d.]+)/);return m?`<div><span class="chip">CC ${m[1].toUpperCase()} ${m[2]}</span></div>`:(u&&/publicdomain/.test(u)?'<div><span class="chip">Public domain</span></div>':"");}
 const arr=x=>Array.isArray(x)?x[0]:x;
 
 document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
@@ -184,7 +185,7 @@ async function render(){
     try{
       const docs=await iaSearch(tab,$("#q").value.trim());
       if(!docs.length){res.innerHTML='<div class="msg">Nothing found. Try another word.</div>';return;}
-      res.innerHTML=docs.map(d=>`<div class="card"><h3>${esc(d.title)}</h3><small>${esc(arr(d.creator)||"")}</small><div class="row"><button class="btn" data-open="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">${tab==="books"?"Read book":tab==="videos"?"Play video":"Play audio"}</button>${tab==="videos"?"":`<button class="btn alt" data-save="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">Save to phone</button>`}</div></div>`).join("");
+      res.innerHTML=docs.map(d=>`<div class="card"><h3>${esc(d.title)}</h3><small>${esc(arr(d.creator)||"")}</small>${licChip(d.licenseurl)}<div class="row"><button class="btn" data-open="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">${tab==="books"?"Read book":tab==="videos"?"Play video":"Play audio"}</button>${tab==="videos"?"":`<button class="btn alt" data-save="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">Save to phone</button>`}</div></div>`).join("");
     }catch(e){res.innerHTML=`<div class="msg err">Couldn’t load results: ${esc(e.message)}. Check your connection and tap Search again.</div>`;}
   };
   if($("#back"))$("#back").onclick=()=>{findMode=false;render();};
@@ -391,7 +392,7 @@ async function gdAuth(){
   await loadGis();
   return new Promise((res,rej)=>{
     const c=google.accounts.oauth2.initTokenClient({client_id:gdId(),scope:GD.scope,
-      callback:t=>{if(t.error)return rej(new Error("Google said: "+(t.error_description||t.error)));
+      callback:t=>{if(t.error)return rej(new Error(t.error==="access_denied"?"Google refused access. If your app is in Testing, add your Gmail as a Test user in Google Auth platform → Audience, then try again.":"Google said: "+(t.error_description||t.error)));
         gdToken=t.access_token;gdExp=Date.now()+(+t.expires_in||3600)*1000;localStorage.setItem("gdConnected","1");res(gdToken);},
       error_callback:e=>rej(new Error(e&&e.type==="popup_closed"?"Google sign-in was closed. Tap Sync Google Drive to try again.":"Google sign-in didn’t open ("+((e&&e.type)||"error")+"). Allow pop-ups for this site and try again."))});
     c.requestAccessToken({prompt:localStorage.getItem("gdConnected")?"":"consent"});
@@ -401,8 +402,9 @@ async function gdFetch(url){
   const tok=await gdAuth();
   const r=await fetch(url,{headers:{Authorization:"Bearer "+tok}});
   if(r.status===401){gdToken=null;throw new Error("Google sign-in expired. Tap Sync Google Drive to sign in again.");}
-  if(r.status===403)throw new Error("Google Drive refused access. Check the Drive API is switched on in your Google project.");
-  if(!r.ok)throw new Error("Google Drive error "+r.status+".");
+  if(!r.ok){let why="";try{const j=await r.clone().json();why=(j.error&&(j.error.message||""))+" "+((j.error&&j.error.errors&&j.error.errors[0]&&j.error.errors[0].reason)||"");}catch(e){}
+    if(/accessNotConfigured|has not been used|disabled/i.test(why))throw new Error("The Google Drive API isn’t switched on for your Google project. Open Google Cloud → APIs → Google Drive API and press Enable.");
+    throw new Error("Google Drive error "+r.status+(why.trim()?": "+why.trim().slice(0,160):"")+".");}
   return r;
 }
 async function gdList(q,fields){
@@ -561,6 +563,8 @@ function playIdx(){
 const next=()=>{if(qi<queue.length-1){qi++;playIdx();}};
 const prev=()=>{if(qi>0){qi--;playIdx();}};
 au.onended=next;
+au.onerror=()=>{const t=queue[qi];$("#ptitle").textContent="This track didn’t play"+(qi<queue.length-1?", skipping to the next one…":". Try another album or check your connection.");
+  if(qi<queue.length-1)setTimeout(()=>{if(au.error){qi++;playIdx();}},1500);};
 au.ontimeupdate=()=>{const t=queue[qi];if(t&&Math.floor(au.currentTime)%5===0)localStorage.setItem(posKey(t),au.currentTime);};
 $("#pnext").onclick=next;$("#pprev").onclick=prev;
 function closePlayer(){au.pause();$("#player").style.display="none";}
