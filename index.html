@@ -38,6 +38,17 @@ input[type=search]{flex:1;padding:12px;border:1px solid #bbb;border-radius:8px;f
 #vwrap canvas{max-width:100%;background:#fff;margin:6px auto;display:block}
 .tracks{max-height:220px;overflow:auto;margin-top:8px;border-top:1px solid #eee}
 .tracks div{padding:8px 0;border-bottom:1px solid #eee;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.bk{background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px #0002;display:flex;flex-direction:column}
+.bk .cv{aspect-ratio:2/3;background:linear-gradient(135deg,#35446b,#1f2a44);color:#f2b84b;display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:700;overflow:hidden;cursor:pointer}
+.bk .cv img{width:100%;height:100%;object-fit:cover}
+.bk .in{padding:8px;font-size:12px;flex:1}
+.bk h4{margin:0 0 2px;font-size:14px;line-height:1.2}
+.chip{display:inline-block;background:#f2e3bd;border-radius:10px;padding:1px 7px;margin:2px 2px 0 0;font-size:11px}
+.meta{color:#666;margin-top:3px}
+.desc{margin-top:4px;color:#333;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.desc.open{-webkit-line-clamp:unset;display:block}
+.sel{padding:10px;border:1px solid #bbb;border-radius:8px;font-size:14px;background:#fff}
 .note{font-size:12px;color:#666;margin:6px 0 12px}
 </style>
 </head>
@@ -102,6 +113,15 @@ const KINDS={
   music:{label:"music",q:t=>`(${t}) AND mediatype:audio AND (collection:netlabels OR collection:freemusicarchive OR collection:audio_music) AND -access-restricted-item:true`,hint:"Free & Creative Commons music (netlabels, Free Music Archive). Check each item's licence on archive.org."}
   ,videos:{label:"videos",q:t=>`(${t}) AND mediatype:movies AND (collection:opensource_movies OR collection:feature_films OR collection:prelinger OR collection:classic_tv) AND -access-restricted-item:true`,hint:"Free public-domain and open films & videos from the Internet Archive."}
 };
+const PICKS={
+ books:{"Business":"business","Money":"money wealth","Psychology":"psychology","Selling":"salesmanship","Self-improvement":"self help","Stoicism":"stoic philosophy","Strategy":"strategy war",
+   _quick:["Science of Getting Rich","Think and Grow Rich","Meditations Marcus Aurelius","Art of War","The Prince","As a Man Thinketh"]},
+ audiobooks:{"Business":"business","Self-improvement":"self help","Philosophy":"philosophy","Psychology":"psychology","Classics":"classic","Adventure":"adventure","Mystery":"mystery",
+   _quick:["Meditations","Art of War","The Prince","Science of Getting Rich","Think and Grow Rich"]},
+ music:{"Lo-fi":"lofi OR lo-fi","Chill":"chill OR chillout","Ambient":"ambient","Jazz":"jazz","Classical":"classical piano","Electronic":"electronic","Downtempo":"downtempo","Acoustic":"acoustic",
+   _quick:["HoliznaCC0","Public Domain Lofi","Winter Lofi","Kevin MacLeod"]},
+ videos:{"Documentary":"documentary","Business":"business","Education":"educational","Classic film":"classic film","Animation":"animation",_quick:[]}
+};
 async function iaSearch(kind,text){
   const q=KINDS[kind].q(text||"*");
   const u=`${IA}/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=30&sort[]=downloads+desc&output=json`;
@@ -138,11 +158,13 @@ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
   tab=b.dataset.t;render();
 });
 
+let findMode=false;
 async function render(){
   const m=$("#main");
   if(tab==="mine")return renderMine();
+  if(tab==="books"&&!findMode)return renderBooks();
   const k=KINDS[tab];
-  m.innerHTML=`<div class="bar"><input type="search" id="q" placeholder="Search ${k.label}…"><button class="btn" id="go">Search</button></div><div class="note">${k.hint}</div><div id="res"></div>`;
+  m.innerHTML=`${tab==="books"?'<button class="btn alt" id="back" style="margin-bottom:10px">← Back to my books</button>':""}<div class="bar"><input type="search" id="q" placeholder="Search ${k.label}…"><button class="btn" id="go">Search</button></div><div class="note">${k.hint}</div><div id="gch" style="margin-bottom:8px">${Object.keys(PICKS[tab]||{}).filter(x=>x[0]!=="_").map(g=>`<button class="chip" style="border:0" data-g="${esc(PICKS[tab][g])}">${esc(g)}</button>`).join(" ")}</div><div id="qch" style="margin-bottom:10px">${((PICKS[tab]||{})._quick||[]).map(g=>`<button class="chip" style="border:1px solid #888;background:#fff" data-g="${esc(g)}">★ ${esc(g)}</button>`).join(" ")}</div><div id="res"></div>`;
   const run=async()=>{
     const res=$("#res");res.innerHTML='<div class="msg">Searching…</div>';
     try{
@@ -151,6 +173,8 @@ async function render(){
       res.innerHTML=docs.map(d=>`<div class="card"><h3>${esc(d.title)}</h3><small>${esc(arr(d.creator)||"")}</small><div class="row"><button class="btn" data-open="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">${tab==="books"?"Read":"Play"}</button>${tab==="videos"?"":`<button class="btn alt" data-save="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">Save offline</button>`}</div></div>`).join("");
     }catch(e){res.innerHTML=`<div class="msg err">${esc(e.message)}. Check your internet connection.</div>`;}
   };
+  if($("#back"))$("#back").onclick=()=>{findMode=false;render();};
+  m.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{$("#q").value=b.dataset.g;run();});
   $("#go").onclick=run;$("#q").onkeydown=e=>{if(e.key==="Enter")run();};
   $("#res").onclick=e=>{
     const b=e.target.closest("button");if(!b)return;
@@ -209,8 +233,8 @@ async function dl(url,btn){
 }
 
 async function renderMine(){
-  const m=$("#main"),items=(await getAll()).sort((a,b)=>b.added-a.added);
-  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own PDFs / audio files<input type="file" id="up" multiple accept=".pdf,.epub,application/pdf,application/epub+zip,audio/*,video/*" hidden></label></div>
+  const m=$("#main"),items=(await getAll()).filter(i=>i.kind!=="books").sort((a,b)=>b.added-a.added);
+  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own audio / video files<input type="file" id="up" multiple accept="audio/*,video/*" hidden></label></div>
   <div class="note">Everything here is stored on this phone and works without internet.</div><div id="list"></div>`;
   $("#up").onchange=async e=>{
     for(const f of e.target.files){
@@ -236,6 +260,145 @@ async function renderMine(){
       else if(i.blob)openPdf(URL.createObjectURL(i.blob),i.title);
       else playList(i.tracks.map(t=>({title:t.title,url:URL.createObjectURL(t.blob),album:i.title,artist:i.creator,key:i.key})),0);
     }
+  };
+}
+
+
+/* ---------- My Books: import with cover + details ---------- */
+const lookupOn=()=>localStorage.getItem("lookup")!=="off";
+const stripHtml=h=>{const d=document.createElement("div");d.innerHTML=h||"";return (d.textContent||"").replace(/\s+/g," ").trim();};
+const uniq=a=>[...new Set(a.map(x=>x.trim()).filter(Boolean))];
+function nameInfo(fn){
+  let n=fn.replace(/\.[^.]+$/,"").replace(/^\s*\d+\s*[-–.]\s*/,"").replace(/\(z-lib[^)]*\)|\[[^\]]*\]/gi,"").replace(/_/g," ").trim();
+  const y=(n.match(/\b(19|20)\d{2}\b/)||[])[0];
+  const parts=n.split(/\s+-\s+|\s+–\s+/);
+  return {title:(parts[0]||n).replace(/\(.*?\)/g,"").trim()||n,year:y,rest:parts.slice(1).filter(x=>!/^\d{4}$/.test(x)).join(" · ")};
+}
+async function epubMeta(file){
+  const zip=await JSZip.loadAsync(file),P=x=>new DOMParser().parseFromString(x,"text/xml");
+  const cont=P(await zip.file("META-INF/container.xml").async("string"));
+  const opfPath=cont.querySelector("rootfile").getAttribute("full-path");
+  const d=P(await zip.file(opfPath).async("string"));
+  const dc=n=>[...d.getElementsByTagNameNS("*",n)].map(e=>e.textContent.trim()).filter(Boolean);
+  const out={title:dc("title")[0],creator:uniq(dc("creator")).join(", "),publisher:dc("publisher")[0],year:(dc("date")[0]||"").slice(0,4),description:stripHtml(dc("description")[0]),genres:uniq(dc("subject")),lang:dc("language")[0]};
+  const items=[...d.getElementsByTagNameNS("*","item")];
+  let ci=items.find(i=>(i.getAttribute("properties")||"").includes("cover-image"));
+  if(!ci){const mt=[...d.getElementsByTagNameNS("*","meta")].find(m=>m.getAttribute("name")==="cover");
+    if(mt)ci=items.find(i=>i.getAttribute("id")===mt.getAttribute("content"));}
+  if(!ci)ci=items.find(i=>/image/.test(i.getAttribute("media-type")||"")&&/cover/i.test(i.getAttribute("id")+i.getAttribute("href")));
+  if(ci){
+    try{
+      const path=decodeURIComponent(new URL(ci.getAttribute("href"),"http://x/"+opfPath).pathname.slice(1));
+      const f=zip.file(path);if(f)out.cover=new Blob([await f.async("arraybuffer")],{type:ci.getAttribute("media-type")||"image/jpeg"});
+    }catch(e){}
+  }
+  return out;
+}
+async function pdfMeta(file){
+  if(!window.pdfjsLib)return {};
+  pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const url=URL.createObjectURL(file),out={};
+  try{
+    const doc=await pdfjsLib.getDocument(url).promise;
+    out.pages=doc.numPages;
+    const info=(await doc.getMetadata().catch(()=>({}))).info||{};
+    if(info.Title&&info.Title.length>2)out.title=info.Title;
+    if(info.Author)out.creator=info.Author;
+    if(info.Keywords)out.genres=uniq(info.Keywords.split(/[;,]/));
+    if(info.CreationDate){const y=(info.CreationDate.match(/(19|20)\d{2}/)||[])[0];if(y)out.year=y;}
+    const pgx=await doc.getPage(1),v0=pgx.getViewport({scale:1}),vp=pgx.getViewport({scale:300/v0.width});
+    const c=document.createElement("canvas");c.width=vp.width;c.height=vp.height;
+    await pgx.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+    out.cover=await new Promise(res=>c.toBlob(res,"image/jpeg",0.8));
+    doc.destroy();
+  }catch(e){}
+  URL.revokeObjectURL(url);return out;
+}
+async function lookupBook(title,author){
+  try{
+    const q=`intitle:${title}`+(author?`+inauthor:${author.split(",")[0]}`:"");
+    const r=await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=1&q="+encodeURIComponent(q).replace(/%2B/g,"+"));
+    if(!r.ok)return {};
+    const v=((await r.json()).items||[])[0];if(!v)return {};
+    const i=v.volumeInfo||{};
+    const out={creator:(i.authors||[]).join(", "),genres:uniq((i.categories||[]).flatMap(c=>c.split("/"))),description:i.description?stripHtml(i.description):"",pages:i.pageCount,publisher:i.publisher,year:(i.publishedDate||"").slice(0,4)};
+    const th=i.imageLinks&&(i.imageLinks.thumbnail||i.imageLinks.smallThumbnail);
+    if(th){try{const ir=await fetch(th.replace("http:","https:"));if(ir.ok)out.cover=await ir.blob();}catch(e){}}
+    return out;
+  }catch(e){return {};}
+}
+async function importBooks(files,status){
+  const have=new Set((await getAll()).map(i=>i.key));
+  let done=0,skipped=0,bad=[];
+  for(const f of files){
+    status(`Importing ${++done}/${files.length}: ${f.name}`);
+    const fmt=(f.name.match(/\.([a-z0-9]+)$/i)||[,""])[1].toLowerCase();
+    if(!["pdf","epub"].includes(fmt)){bad.push(f.name);continue;}
+    const key="book-"+f.name.replace(/^\s*\d+\s*[-–.]\s*/,"").toLowerCase()+"-"+f.size;
+    if(have.has(key)){skipped++;continue;}
+    const ni=nameInfo(f.name);
+    let m={};
+    try{m=fmt==="epub"?await epubMeta(f):await pdfMeta(f);}catch(e){}
+    const item={key,kind:"books",format:fmt,filename:f.name,size:f.size,added:Date.now(),blob:f,
+      title:m.title||ni.title,creator:m.creator||"",publisher:m.publisher||"",year:m.year||ni.year||"",description:m.description||"",genres:m.genres||[],pages:m.pages||0,cover:m.cover||null,lang:m.lang||"",hint:ni.rest};
+    if(lookupOn()&&(!item.genres.length||!item.description||!item.cover||!item.creator)){
+      status(`Looking up details: ${item.title}`);
+      const g=await lookupBook(item.title,item.creator);
+      item.creator=item.creator||g.creator||"";item.description=item.description||g.description||"";
+      item.genres=uniq([...item.genres,...(g.genres||[])]).slice(0,5);
+      item.pages=item.pages||g.pages||0;item.publisher=item.publisher||g.publisher||"";item.year=item.year||g.year||"";
+      item.cover=item.cover||g.cover||null;
+    }
+    await putOne(item);have.add(key);
+  }
+  return {added:files.length-skipped-bad.length,skipped,bad};
+}
+let bookFilter={q:"",g:"",sort:"added"};
+async function renderBooks(){
+  const m=$("#main"),all=(await getAll()).filter(i=>i.kind==="books");
+  const genres=uniq(all.flatMap(i=>i.genres||[])).sort();
+  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my ebooks (PDF / EPUB)<input type="file" id="bup" multiple accept=".pdf,.epub,application/pdf,application/epub+zip" hidden></label><button class="btn alt" id="find">Find free books</button></div>
+  <label class="note" style="display:block"><input type="checkbox" id="lk" ${lookupOn()?"checked":""}> Look up genre, description &amp; missing covers online (sends each book's title and author to Google Books). Your files never leave the phone.</label>
+  <div id="stat" class="note"></div>
+  ${all.length?`<div class="bar"><input type="search" id="bq" placeholder="Search my books…" value="${esc(bookFilter.q)}"><select class="sel" id="bg"><option value="">All genres</option>${genres.map(g=>`<option ${g===bookFilter.g?"selected":""}>${esc(g)}</option>`).join("")}</select><select class="sel" id="bs"><option value="added">Newest</option><option value="title" ${bookFilter.sort==="title"?"selected":""}>Title</option><option value="creator" ${bookFilter.sort==="creator"?"selected":""}>Author</option></select></div>`:""}
+  <div id="bchips" style="margin-bottom:8px"></div>
+  <div id="bgrid" class="grid"></div>`;
+  $("#find").onclick=()=>{findMode=true;render();};
+  $("#lk").onchange=e=>localStorage.setItem("lookup",e.target.checked?"on":"off");
+  $("#bup").onchange=async e=>{
+    const fs=[...e.target.files];if(!fs.length)return;
+    const r=await importBooks(fs,t=>$("#stat").textContent=t);
+    alert(`Added ${r.added} book(s).`+(r.skipped?`\nSkipped ${r.skipped} duplicate(s).`:"")+(r.bad.length?`\nCan't open these formats yet:\n${r.bad.join("\n")}`:""));
+    renderBooks();
+  };
+  if(!all.length){$("#bgrid").outerHTML='<div class="msg">Your library is empty. Tap “Add my ebooks” and pick files from Google Drive or your phone.</div>';return;}
+  const draw=()=>{
+    const q=bookFilter.q.toLowerCase();
+    const cnt={};all.forEach(i=>(i.genres||[]).forEach(g=>cnt[g]=(cnt[g]||0)+1));
+    const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]).slice(0,10);
+    $("#bchips").innerHTML=[["","All ("+all.length+")"],...top.map(g=>[g,g+" ("+cnt[g]+")"])].map(([g,l])=>`<button class="chip" data-chip="${esc(g)}" style="border:0;${bookFilter.g===g?"background:#f2b84b;font-weight:700":""}">${esc(l)}</button>`).join(" ");
+    let list=all.filter(i=>(!bookFilter.g||(i.genres||[]).includes(bookFilter.g))&&(!q||(i.title+" "+i.creator+" "+(i.genres||[]).join(" ")).toLowerCase().includes(q)));
+    list.sort((a,b)=>bookFilter.sort==="added"?b.added-a.added:String(a[bookFilter.sort]||"~").localeCompare(String(b[bookFilter.sort]||"~")));
+    $("#bgrid").innerHTML=list.map(i=>{
+      const meta=[i.format&&i.format.toUpperCase(),i.year,i.publisher,i.pages?i.pages+" pages":"",i.size?mb(i.size):""].filter(Boolean).join(" · ");
+      return `<div class="bk" data-k="${esc(i.key)}"><div class="cv" data-read="${esc(i.key)}">${i.cover?`<img alt="" src="${URL.createObjectURL(i.cover)}">`:esc((i.title||"?")[0].toUpperCase())}</div>
+      <div class="in"><h4>${esc(i.title)}</h4><div>${esc(i.creator||"Unknown author")}</div>
+      <div>${(i.genres||[]).map(g=>`<span class="chip">${esc(g)}</span>`).join("")||'<span class="chip">No genre</span>'}</div>
+      <div class="meta">${esc(meta)}</div>${i.description?`<div class="desc" data-more>${esc(i.description)}</div>`:""}
+      <div class="row"><button class="btn" data-read="${esc(i.key)}">Read</button><button class="btn alt" data-del="${esc(i.key)}">✕</button></div></div></div>`;
+    }).join("")||'<div class="msg">No matches.</div>';
+  };
+  draw();
+  $("#bq")&&($("#bq").oninput=e=>{bookFilter.q=e.target.value;draw();});
+  $("#bg")&&($("#bg").onchange=e=>{bookFilter.g=e.target.value;draw();});
+  $("#bs")&&($("#bs").onchange=e=>{bookFilter.sort=e.target.value;draw();});
+  $("#bchips").onclick=e=>{const b=e.target.closest("[data-chip]");if(!b)return;bookFilter.g=b.dataset.chip;if($("#bg"))$("#bg").value=bookFilter.g;draw();};
+  $("#bgrid").onclick=async e=>{
+    const more=e.target.closest("[data-more]");if(more){more.classList.toggle("open");return;}
+    const b=e.target.closest("[data-read],[data-del]");if(!b)return;
+    if(b.dataset.del){if(confirm("Remove this book from the phone?")){await delOne(b.dataset.del);renderBooks();}return;}
+    const i=await getOne(b.dataset.read);
+    if(i.format==="epub")openEpub(i.blob,i.title);else openPdf(URL.createObjectURL(i.blob),i.title);
   };
 }
 
