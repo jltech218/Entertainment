@@ -48,6 +48,7 @@ input[type=search]{flex:1;padding:12px;border:1px solid #bbb;border-radius:8px;f
     <button data-t="books" class="on">Books</button>
     <button data-t="audiobooks">Audiobooks</button>
     <button data-t="music">Music</button>
+    <button data-t="videos">Videos</button>
     <button data-t="mine">Saved</button>
   </nav>
 </header>
@@ -58,6 +59,7 @@ input[type=search]{flex:1;padding:12px;border:1px solid #bbb;border-radius:8px;f
   <audio id="audio" controls preload="none"></audio>
 </div>
 
+<div id="vidbox" style="position:fixed;inset:0;background:#000;z-index:25;display:none;flex-direction:column"><button class="btn" id="vidclose" style="margin:8px;align-self:flex-start">✕ Close</button><video id="vid" controls playsinline style="flex:1;width:100%;min-height:0"></video></div>
 <div id="viewer">
   <div class="top"><button class="btn" id="vclose">✕ Close</button><button class="btn alt" id="vprev">◀</button><span id="vinfo"></span><button class="btn alt" id="vnext">▶</button><button class="btn alt" id="vzoom">Zoom</button></div>
   <div id="vwrap"><canvas id="vcanvas"></canvas><div id="ebook" style="display:none;height:100%;background:#fff"></div></div>
@@ -98,6 +100,7 @@ const KINDS={
   books:{label:"books",q:t=>`(${t}) AND mediatype:texts AND format:(Text PDF) AND -access-restricted-item:true AND (collection:gutenberg OR collection:americana OR collection:opensource OR collection:biodiversity OR licenseurl:*)`,hint:"Free, publicly available books with a PDF (e.g. classics, old texts)."},
   audiobooks:{label:"audiobooks",q:t=>`(${t}) AND collection:librivoxaudio AND mediatype:audio`,hint:"LibriVox: free audiobooks read by volunteers. Public domain."},
   music:{label:"music",q:t=>`(${t}) AND mediatype:audio AND (collection:netlabels OR collection:freemusicarchive OR collection:audio_music) AND -access-restricted-item:true`,hint:"Free & Creative Commons music (netlabels, Free Music Archive). Check each item's licence on archive.org."}
+  ,videos:{label:"videos",q:t=>`(${t}) AND mediatype:movies AND (collection:opensource_movies OR collection:feature_films OR collection:prelinger OR collection:classic_tv) AND -access-restricted-item:true`,hint:"Free public-domain and open films & videos from the Internet Archive."}
 };
 async function iaSearch(kind,text){
   const q=KINDS[kind].q(text||"*");
@@ -145,7 +148,7 @@ async function render(){
     try{
       const docs=await iaSearch(tab,$("#q").value.trim());
       if(!docs.length){res.innerHTML='<div class="msg">Nothing found. Try another word.</div>';return;}
-      res.innerHTML=docs.map(d=>`<div class="card"><h3>${esc(d.title)}</h3><small>${esc(arr(d.creator)||"")}</small><div class="row"><button class="btn" data-open="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">${tab==="books"?"Read":"Play"}</button><button class="btn alt" data-save="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">Save offline</button></div></div>`).join("");
+      res.innerHTML=docs.map(d=>`<div class="card"><h3>${esc(d.title)}</h3><small>${esc(arr(d.creator)||"")}</small><div class="row"><button class="btn" data-open="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">${tab==="books"?"Read":"Play"}</button>${tab==="videos"?"":`<button class="btn alt" data-save="${esc(d.identifier)}" data-title="${esc(d.title)}" data-creator="${esc(arr(d.creator)||"")}">Save offline</button>`}</div></div>`).join("");
     }catch(e){res.innerHTML=`<div class="msg err">${esc(e.message)}. Check your internet connection.</div>`;}
   };
   $("#go").onclick=run;$("#q").onkeydown=e=>{if(e.key==="Enter")run();};
@@ -162,7 +165,11 @@ async function openOnline(id,title,creator,btn){
   const old=btn.textContent;btn.textContent="Loading…";
   try{
     const files=await iaFiles(id);
-    if(tab==="books"){
+    if(tab==="videos"){
+      const v=files.filter(f=>/mpeg4|h\.264/i.test(f.format)||/\.mp4$/i.test(f.name)).sort((a,b)=>a.size-b.size)[0];
+      if(!v)throw new Error("No playable video found");
+      playVideo(fileUrl(id,v.name),title);
+    }else if(tab==="books"){
       const p=pdfFile(id,files);if(!p)throw new Error("No PDF found for this book");
       openPdf(p.url,title);
     }else{
@@ -203,27 +210,29 @@ async function dl(url,btn){
 
 async function renderMine(){
   const m=$("#main"),items=(await getAll()).sort((a,b)=>b.added-a.added);
-  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own PDFs / audio files<input type="file" id="up" multiple accept=".pdf,.epub,application/pdf,application/epub+zip,audio/*" hidden></label></div>
+  m.innerHTML=`<div class="bar"><label class="btn" style="flex:1;text-align:center">+ Add my own PDFs / audio files<input type="file" id="up" multiple accept=".pdf,.epub,application/pdf,application/epub+zip,audio/*,video/*" hidden></label></div>
   <div class="note">Everything here is stored on this phone and works without internet.</div><div id="list"></div>`;
   $("#up").onchange=async e=>{
     for(const f of e.target.files){
       const isPdf=/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)||/\.epub$/i.test(f.name);
       const title=f.name.replace(/\.[^.]+$/,"");
       await putOne(isPdf?{key:"local-"+Date.now()+f.name,kind:"books",title,creator:"My file",added:Date.now(),blob:f}
+        :/^video/.test(f.type)?{key:"local-"+Date.now()+f.name,kind:"videos",title,creator:"My file",added:Date.now(),blob:f}
         :{key:"local-"+Date.now()+f.name,kind:/audiobook/i.test(f.name)?"audiobooks":"music",title,creator:"My file",added:Date.now(),tracks:[{title,blob:f}]});
     }
     renderMine();
   };
   const l=$("#list");
   if(!items.length){l.innerHTML='<div class="msg">Nothing saved yet. Use “Save offline” on a search result, or add your own files above.</div>';return;}
-  const icon={books:"📖",audiobooks:"🎧",music:"🎵"};
+  const icon={books:"📖",audiobooks:"🎧",music:"🎵",videos:"🎬"};
   l.innerHTML=items.map(i=>`<div class="card"><h3>${icon[i.kind]||""} ${esc(i.title)}</h3><small>${esc(i.creator)}${i.tracks?" · "+i.tracks.length+" track(s)":""}</small><div class="row"><button class="btn" data-play="${esc(i.key)}">${i.kind==="books"?"Read":"Play"}</button><button class="btn alt" data-del="${esc(i.key)}">Delete</button></div></div>`).join("");
   l.onclick=async e=>{
     const b=e.target.closest("button");if(!b)return;
     if(b.dataset.del){if(confirm("Delete this from the phone?")){await delOne(b.dataset.del);renderMine();}}
     if(b.dataset.play){
       const i=await getOne(b.dataset.play);
-      if(i.blob&&(/epub/i.test(i.blob.type)||/\.epub$/i.test(i.key)))openEpub(i.blob,i.title);
+      if(i.kind==="videos")playVideo(URL.createObjectURL(i.blob),i.title);
+      else if(i.blob&&(/epub/i.test(i.blob.type)||/\.epub$/i.test(i.key)))openEpub(i.blob,i.title);
       else if(i.blob)openPdf(URL.createObjectURL(i.blob),i.title);
       else playList(i.tracks.map(t=>({title:t.title,url:URL.createObjectURL(t.blob),album:i.title,artist:i.creator,key:i.key})),0);
     }
@@ -275,6 +284,15 @@ function closeViewer(){
   if(rend){try{rend.destroy();}catch(e){}rend=null;}
   $("#ebook").style.display="none";$("#vcanvas").style.display="block";
 }
+
+/* ---------- video ---------- */
+function playVideo(url,title){
+  const v=$("#vid"),k="vpos:"+title;$("#vidbox").style.display="flex";
+  v.src=url;v.onloadedmetadata=()=>{const p=+localStorage.getItem(k)||0;if(p>5&&p<v.duration-5)v.currentTime=p;};
+  v.ontimeupdate=()=>{if(Math.floor(v.currentTime)%5===0)localStorage.setItem(k,v.currentTime);};
+  v.play().catch(()=>{});
+}
+$("#vidclose").onclick=()=>{const v=$("#vid");v.pause();v.removeAttribute("src");v.load();$("#vidbox").style.display="none";};
 
 /* ---------- PDF viewer ---------- */
 let pdf=null,pg=1,scale=1.2;
